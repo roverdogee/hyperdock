@@ -10,9 +10,8 @@ import SwiftUI
 ///     buttons. Calling `makeKey()` — even with `canBecomeKey` overridden — *does*
 ///     activate the process and steal focus, so it is never used.
 ///
-///   * Level `.popUpMenu` (101), not `.floating`. `.floating` is level 3 and the Dock
-///     sits at 20, so a bubble at `.floating` is drawn *underneath* the Dock. This is
-///     the single most common visual bug for this kind of feature.
+///   * A high non-activating level keeps the translucent bubble above the Dock and its
+///     app-name label. `DockWatcher` removes it synchronously before context menus open.
 ///
 ///   * `.canJoinAllSpaces` plus `.fullScreenAuxiliary` so the bubble follows the user
 ///     across Spaces and still appears over full-screen apps.
@@ -30,13 +29,11 @@ final class PreviewPanel: NSPanel {
         hidesOnDeactivate = false
         isOpaque = false
         backgroundColor = .clear
-        // HyperDock's original nine-slice artwork already contains its own shadow.
-        // Asking AppKit for another one creates the repeated black outlines visible in
-        // early compatibility builds.
+        // The SwiftUI material draws the complete silhouette. A second AppKit shadow
+        // would add a rectangular-looking outline around the transparent panel.
         hasShadow = false
-        // Dock title bubbles sit above ordinary pop-up-menu windows. The original helper
-        // used a private high window level; screen-saver level is the closest stable
-        // public equivalent and lets our bubble cover the Dock's duplicate app label.
+        // The panel overlaps the Dock edge slightly so its content conceals the native
+        // app-name label. The context-menu latch removes it before a right-click menu.
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)))
         collectionBehavior = [
             .canJoinAllSpaces,
@@ -110,9 +107,7 @@ struct PreviewVisibilityState {
 final class PreviewPanelController {
     private let panel = PreviewPanel()
     private let model = BubbleModel()
-    private var hostingView: NSHostingView<BubbleRoot>?
     private let fullSize = FullSizePreviewController()
-    private let dockTooltip = DockTooltipSuppressor()
     private var lastHovered: CGWindowID?
     /// Distinguishes stale animation completions and protects click-driven hides.
     private var visibilityState = PreviewVisibilityState()
@@ -135,7 +130,7 @@ final class PreviewPanelController {
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = .clear
         panel.contentView = hosting
-        hostingView = hosting
+
         applyTheme()
         model.onFocusChange = { [weak self] in self?.syncFullSizePreview() }
     }
@@ -179,7 +174,7 @@ final class PreviewPanelController {
     var thumbnailWidth: CGFloat {
         let anchor = lastTileFrame.map {
             ScreenGeometry.appKitRect(fromAccessibility: $0)
-        } ?? panel.frame
+        } ?? frame
         let screen = ScreenGeometry.screen(
             containing: CGPoint(x: anchor.midX, y: anchor.midY))
         let scale = screen?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
@@ -199,7 +194,7 @@ final class PreviewPanelController {
               onNewWindow: @escaping () -> Void) {
         // A click has committed to a Space switch that must happen only after this
         // all-Spaces panel is gone. Ignore transient reloads until that barrier drains.
-        guard let generation = visibilityState.beginShow() else { return }
+        guard visibilityState.beginShow() != nil else { return }
         applyTheme()
         model.update(windows: windows, applicationName: applicationName)
         model.edge = edge
@@ -208,19 +203,17 @@ final class PreviewPanelController {
         model.onNewWindow = onNewWindow
 
         lastTileFrame = tileFrame
-        dockTooltip.suppress(around: tileFrame)
-        let wasVisible = panel.isVisible
+        let wasVisible = isVisible
         layout(around: tileFrame, edge: edge, animated: wasVisible)
 
-        if !wasVisible {
+        if !panel.isVisible {
             panel.alphaValue = 0
             panel.orderFrontRegardless()
-            animateIn(generation: generation)
+            animateIn()
         } else {
             // A show can supersede a fade-out that is still in flight. Restore the
             // visible state immediately; the old completion is rejected by generation.
             panel.alphaValue = 1
-            panel.hasShadow = false
             panel.orderFrontRegardless()
         }
     }
@@ -234,13 +227,12 @@ final class PreviewPanelController {
     /// - Parameter completion: run once the panel is fully hidden. Callers that are about
     ///   to switch Spaces must wait for this — the panel joins all Spaces, so a switch
     ///   started while it is still on screen drags it into the transition.
-    func hide(completion: (@Sendable () -> Void)? = nil) {
+    func hide(immediately: Bool = false, completion: (@Sendable () -> Void)? = nil) {
         let request = visibilityState.beginHide(hasBarrier: completion != nil)
         if request.acceptsBarrier, let completion {
             pendingHideCompletions.append(completion)
         }
         fullSize.hide()
-        dockTooltip.restore()
         lastHovered = nil
         lastTileFrame = nil
 
@@ -252,13 +244,13 @@ final class PreviewPanelController {
         }
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard Preferences.shared.popupAnimation != .none, !reduceMotion else {
+        guard !immediately,
+              Preferences.shared.popupAnimation != .none,
+              !reduceMotion else {
             completeHide(generation: generation)
             return
         }
 
-        // No shadow during the fade, for the same reason as on the way in.
-        panel.hasShadow = false
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.09
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
@@ -287,7 +279,6 @@ final class PreviewPanelController {
     private func finishHiding() {
         panel.orderOut(nil)
         panel.alphaValue = 1
-        panel.hasShadow = false
         model.clear()
     }
 
@@ -297,7 +288,7 @@ final class PreviewPanelController {
     /// gets the same treatment as the pointer without the view layer needing to know
     /// about the second panel.
     func syncFullSizePreview() {
-        guard panel.isVisible else {
+        guard isVisible else {
             focusSettle?.cancel()
             fullSize.hide()
             return
@@ -310,7 +301,7 @@ final class PreviewPanelController {
         focusSettle?.cancel()
 
         guard focused == nil else {
-            fullSize.hover(model.focusedWindow, bubbleFrame: panel.frame)
+            fullSize.hover(model.focusedWindow, bubbleFrame: frame)
             return
         }
 
@@ -352,7 +343,7 @@ final class PreviewPanelController {
 
     /// True when the pointer is inside the bubble, so it should stay open.
     func contains(screenPoint: CGPoint) -> Bool {
-        panel.isVisible && panel.frame.insetBy(dx: -4, dy: -4).contains(screenPoint)
+        isVisible && frame.insetBy(dx: -4, dy: -4).contains(screenPoint)
     }
 
     // MARK: - Placement
@@ -361,11 +352,13 @@ final class PreviewPanelController {
         let metrics = model.metrics(for: edge)
         let tile = ScreenGeometry.appKitRect(fromAccessibility: tileFrame)
         let gap = CGFloat(Preferences.shared.distanceFromDock)
+        let clearance = Design.dockPointerClearance(for: Preferences.shared.theme)
 
         var origin = CGPoint.zero
         let screen = ScreenGeometry.screen(containing: CGPoint(x: tile.midX, y: tile.midY))
         let visible = screen?.visibleFrame
         let fullScreen = screen?.frame
+
         switch edge {
         case .bottom:
             origin.x = tile.midX - metrics.size.width / 2
@@ -373,29 +366,34 @@ final class PreviewPanelController {
                 guard let fullScreen, area.minY > fullScreen.minY + 1 else { return nil }
                 return area.minY
             } ?? tile.maxY
-            origin.y = dockTop + gap
+            origin.y = dockTop + gap + clearance
         case .left:
             let dockRight = visible.flatMap { area in
                 guard let fullScreen, area.minX > fullScreen.minX + 1 else { return nil }
                 return area.minX
             } ?? tile.maxX
-            origin.x = dockRight + gap
+            origin.x = dockRight + gap + clearance
             origin.y = tile.midY - metrics.size.height / 2
         case .right:
             let dockLeft = visible.flatMap { area in
                 guard let fullScreen, area.maxX < fullScreen.maxX - 1 else { return nil }
                 return area.maxX
             } ?? tile.minX
-            origin.x = dockLeft - metrics.size.width - gap
+            origin.x = dockLeft - metrics.size.width - gap - clearance
             origin.y = tile.midY - metrics.size.height / 2
         }
 
         // Keep the bubble on screen; the pointer then slides to stay aimed at the icon
         // rather than the whole bubble hanging off the edge.
         if let visible {
-            origin.x = min(max(origin.x, visible.minX + 6),
-                           visible.maxX - metrics.size.width - 6)
-            origin.y = min(max(origin.y, visible.minY),
+            let screenBounds = fullScreen ?? visible
+            let minimumX = edge == .left ? screenBounds.minX : visible.minX + 6
+            let maximumX = edge == .right
+                ? screenBounds.maxX - metrics.size.width
+                : visible.maxX - metrics.size.width - 6
+            let minimumY = edge == .bottom ? screenBounds.minY : visible.minY
+            origin.x = min(max(origin.x, minimumX), maximumX)
+            origin.y = min(max(origin.y, minimumY),
                            visible.maxY - metrics.size.height - 6)
         }
 
@@ -404,15 +402,11 @@ final class PreviewPanelController {
         if animated, frame != panel.frame,
            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             // Sliding to a neighbouring Dock icon: glide the whole bubble instead of
-            // teleporting it, so the eye keeps track of it. The shadow is dropped for the
-            // move because it cannot follow a resizing window smoothly.
-            panel.hasShadow = false
+            // teleporting it, so the eye keeps track of it.
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.13
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 panel.animator().setFrame(frame, display: true)
-            } completionHandler: { [weak self] in
-                MainActor.assumeIsolated { self?.settleShadow() }
             }
         } else {
             // `display: false` while the panel is still hidden: forcing a synchronous
@@ -428,39 +422,20 @@ final class PreviewPanelController {
         case .left, .right:
             model.pointerPosition = frame.maxY - tile.midY
         }
-
-        // A borderless panel keeps a stale rectangular shadow unless it is invalidated
-        // after the shape or size changes. Skipped mid-animation: the completion handler
-        // does it once the geometry has settled, and recomputing every frame is both
-        // wasted work and visibly jittery.
-        if !animated { panel.invalidateShadow() }
     }
 
-    private func animateIn(generation: UInt) {
+    private func animateIn() {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         guard Preferences.shared.popupAnimation != .none, !reduceMotion else {
             panel.alphaValue = 1
-            settleShadow()
             return
         }
-
-        // The window shadow of a borderless, transparent panel is derived from the
-        // rendered alpha, and AppKit only recomputes it when asked. Leaving it on while
-        // the content scales pins a stale, full-size shadow behind a bubble that is still
-        // growing — which is most of what read as "not smooth". Drop it for the duration
-        // and reinstate it once the geometry has settled.
-        panel.hasShadow = false
 
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.14
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.visibilityState.generation == generation else { return }
-                self.settleShadow()
-            }
         }
 
         // The content's scale runs alongside the window's fade rather than after it, so
@@ -468,10 +443,5 @@ final class PreviewPanelController {
         if Preferences.shared.popupAnimation == .snapIn {
             model.snapIn()
         }
-    }
-
-    private func settleShadow() {
-        // Shadow is baked into the original nine-slice artwork.
-        panel.hasShadow = false
     }
 }

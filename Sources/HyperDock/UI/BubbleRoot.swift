@@ -13,7 +13,8 @@ struct BubbleRoot: View {
     var body: some View {
         content
             .padding(Design.bubblePadding)
-            .padding(pointerEdge, preferences.drawTriangle ? Design.pointerLength : 0)
+            .padding(pointerEdge, preferences.drawTriangle
+                ? Design.pointerLength(for: preferences.theme) : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 OriginalHyperDockBackground(

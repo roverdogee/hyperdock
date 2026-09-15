@@ -1,6 +1,6 @@
 import AppKit
 
-/// The menu-bar presence: HyperDock's only persistent UI.
+/// Owns HyperDock's optional menu-bar presence.
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
@@ -9,14 +9,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
 
-        // AppKit persists `isVisible` on our behalf — it writes `NSStatusItem VisibleCC
-        // Item-0` into this app's own defaults — so hiding the icon survived a relaunch
-        // even though `Preferences.hideMenuBarIcon` is deliberately not stored. That
-        // turned a per-run hide into a permanent one and left no way back: the icon is
-        // the only route to Settings, and re-opening the app is only a cure while it is
-        // already running. Asserting visibility here restores the intended behaviour,
-        // which is that a hidden icon lasts until quit and no longer.
-        statusItem.isVisible = true
+        // Older builds let AppKit remember visibility but then forced the icon visible at
+        // every launch. Import that old state once, then use HyperDock's explicit setting.
+        let appKitRestoredVisibility = statusItem.isVisible
+        Preferences.shared.migrateMenuBarVisibilityIfNeeded(
+            appKitIsVisible: appKitRestoredVisibility)
+        statusItem.isVisible = !Preferences.shared.hideMenuBarIcon
 
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "macwindow.on.rectangle",
@@ -103,12 +101,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         Preferences.shared.windowPreviewsEnabled.toggle()
     }
 
-    /// Removes the icon from the menu bar for this session.
+    /// Removes the icon from the menu bar until the user explicitly restores it.
     ///
     /// HyperDock keeps running — previews are unaffected. The icon
-    /// returns the next time the app is opened, which is the whole reason this is a
-    /// session-only state: the icon is the only way back into the settings, so making the
-    /// hide permanent from inside the app would leave no route to undo it.
+    /// returns when the already-running app is opened again from Applications (or via
+    /// its settings hot key), which also clears the persisted hidden state.
     @objc private func hideMenuBarIcon() {
         if !Preferences.shared.hasSeenHideIconNotice {
             let alert = NSAlert()

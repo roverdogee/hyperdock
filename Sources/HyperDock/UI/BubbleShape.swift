@@ -60,74 +60,122 @@ nonisolated struct BubbleShape: InsettableShape, Sendable {
                                     width: rect.width - pointerLength, height: rect.height)
         }
 
-        var path = Path(roundedRect: body, cornerRadius: cornerRadius)
-
         // Keep the pointer clear of the rounded corners, or it grows a visible notch.
         let inset = cornerRadius + pointerWidth / 2
         let half = pointerWidth / 2
+
+        if smoothPointer {
+            return continuousPath(body: body, inset: inset, half: half)
+        }
+
+        var path = Path(roundedRect: body, cornerRadius: cornerRadius)
 
         switch edge {
         case .bottom:
             let x = min(max(pointerPosition, body.minX + inset), body.maxX - inset)
             path.move(to: CGPoint(x: x - half, y: body.maxY))
-            if smoothPointer {
-                path.addCurve(
-                    to: CGPoint(x: x, y: body.maxY + pointerLength),
-                    control1: CGPoint(x: x - half * 0.45, y: body.maxY),
-                    control2: CGPoint(x: x - 3, y: body.maxY + pointerLength - 1.5)
-                )
-                path.addCurve(
-                    to: CGPoint(x: x + half, y: body.maxY),
-                    control1: CGPoint(x: x + 3, y: body.maxY + pointerLength - 1.5),
-                    control2: CGPoint(x: x + half * 0.45, y: body.maxY)
-                )
-            } else {
-                path.addLine(to: CGPoint(x: x, y: body.maxY + pointerLength))
-                path.addLine(to: CGPoint(x: x + half, y: body.maxY))
-            }
+            path.addLine(to: CGPoint(x: x, y: body.maxY + pointerLength))
+            path.addLine(to: CGPoint(x: x + half, y: body.maxY))
             path.closeSubpath()
 
         case .left:
             let y = min(max(pointerPosition, body.minY + inset), body.maxY - inset)
             path.move(to: CGPoint(x: body.minX, y: y - half))
-            if smoothPointer {
-                path.addCurve(
-                    to: CGPoint(x: body.minX - pointerLength, y: y),
-                    control1: CGPoint(x: body.minX, y: y - half * 0.45),
-                    control2: CGPoint(x: body.minX - pointerLength + 1.5, y: y - 3)
-                )
-                path.addCurve(
-                    to: CGPoint(x: body.minX, y: y + half),
-                    control1: CGPoint(x: body.minX - pointerLength + 1.5, y: y + 3),
-                    control2: CGPoint(x: body.minX, y: y + half * 0.45)
-                )
-            } else {
-                path.addLine(to: CGPoint(x: body.minX - pointerLength, y: y))
-                path.addLine(to: CGPoint(x: body.minX, y: y + half))
-            }
+            path.addLine(to: CGPoint(x: body.minX - pointerLength, y: y))
+            path.addLine(to: CGPoint(x: body.minX, y: y + half))
             path.closeSubpath()
 
         case .right:
             let y = min(max(pointerPosition, body.minY + inset), body.maxY - inset)
             path.move(to: CGPoint(x: body.maxX, y: y - half))
-            if smoothPointer {
-                path.addCurve(
-                    to: CGPoint(x: body.maxX + pointerLength, y: y),
-                    control1: CGPoint(x: body.maxX, y: y - half * 0.45),
-                    control2: CGPoint(x: body.maxX + pointerLength - 1.5, y: y - 3)
-                )
-                path.addCurve(
-                    to: CGPoint(x: body.maxX, y: y + half),
-                    control1: CGPoint(x: body.maxX + pointerLength - 1.5, y: y + 3),
-                    control2: CGPoint(x: body.maxX, y: y + half * 0.45)
-                )
-            } else {
-                path.addLine(to: CGPoint(x: body.maxX + pointerLength, y: y))
-                path.addLine(to: CGPoint(x: body.maxX, y: y + half))
-            }
+            path.addLine(to: CGPoint(x: body.maxX + pointerLength, y: y))
+            path.addLine(to: CGPoint(x: body.maxX, y: y + half))
             path.closeSubpath()
         }
 
+        return path
+    }
+
+    /// A single outline for Liquid Glass. Separate rounded-rectangle and pointer
+    /// subpaths look like one filled shape, but the glass compositor refracts both edges
+    /// and produces the wide double-lobed tail seen in earlier builds.
+    private nonisolated func continuousPath(body: CGRect, inset: CGFloat,
+                                             half: CGFloat) -> Path {
+        let radius = min(cornerRadius, min(body.width, body.height) / 2)
+        var path = Path()
+
+        switch edge {
+        case .bottom:
+            let x = min(max(pointerPosition, body.minX + inset), body.maxX - inset)
+            path.move(to: CGPoint(x: body.minX + radius, y: body.minY))
+            path.addLine(to: CGPoint(x: body.maxX - radius, y: body.minY))
+            path.addQuadCurve(to: CGPoint(x: body.maxX, y: body.minY + radius),
+                              control: CGPoint(x: body.maxX, y: body.minY))
+            path.addLine(to: CGPoint(x: body.maxX, y: body.maxY - radius))
+            path.addQuadCurve(to: CGPoint(x: body.maxX - radius, y: body.maxY),
+                              control: CGPoint(x: body.maxX, y: body.maxY))
+            path.addLine(to: CGPoint(x: x + half, y: body.maxY))
+            path.addCurve(to: CGPoint(x: x, y: body.maxY + pointerLength),
+                          control1: CGPoint(x: x + half * 0.45, y: body.maxY),
+                          control2: CGPoint(x: x + 2, y: body.maxY + pointerLength - 1))
+            path.addCurve(to: CGPoint(x: x - half, y: body.maxY),
+                          control1: CGPoint(x: x - 2, y: body.maxY + pointerLength - 1),
+                          control2: CGPoint(x: x - half * 0.45, y: body.maxY))
+            path.addLine(to: CGPoint(x: body.minX + radius, y: body.maxY))
+            path.addQuadCurve(to: CGPoint(x: body.minX, y: body.maxY - radius),
+                              control: CGPoint(x: body.minX, y: body.maxY))
+            path.addLine(to: CGPoint(x: body.minX, y: body.minY + radius))
+            path.addQuadCurve(to: CGPoint(x: body.minX + radius, y: body.minY),
+                              control: CGPoint(x: body.minX, y: body.minY))
+
+        case .left:
+            let y = min(max(pointerPosition, body.minY + inset), body.maxY - inset)
+            path.move(to: CGPoint(x: body.minX + radius, y: body.minY))
+            path.addLine(to: CGPoint(x: body.maxX - radius, y: body.minY))
+            path.addQuadCurve(to: CGPoint(x: body.maxX, y: body.minY + radius),
+                              control: CGPoint(x: body.maxX, y: body.minY))
+            path.addLine(to: CGPoint(x: body.maxX, y: body.maxY - radius))
+            path.addQuadCurve(to: CGPoint(x: body.maxX - radius, y: body.maxY),
+                              control: CGPoint(x: body.maxX, y: body.maxY))
+            path.addLine(to: CGPoint(x: body.minX + radius, y: body.maxY))
+            path.addQuadCurve(to: CGPoint(x: body.minX, y: body.maxY - radius),
+                              control: CGPoint(x: body.minX, y: body.maxY))
+            path.addLine(to: CGPoint(x: body.minX, y: y + half))
+            path.addCurve(to: CGPoint(x: body.minX - pointerLength, y: y),
+                          control1: CGPoint(x: body.minX, y: y + half * 0.45),
+                          control2: CGPoint(x: body.minX - pointerLength + 1, y: y + 2))
+            path.addCurve(to: CGPoint(x: body.minX, y: y - half),
+                          control1: CGPoint(x: body.minX - pointerLength + 1, y: y - 2),
+                          control2: CGPoint(x: body.minX, y: y - half * 0.45))
+            path.addLine(to: CGPoint(x: body.minX, y: body.minY + radius))
+            path.addQuadCurve(to: CGPoint(x: body.minX + radius, y: body.minY),
+                              control: CGPoint(x: body.minX, y: body.minY))
+
+        case .right:
+            let y = min(max(pointerPosition, body.minY + inset), body.maxY - inset)
+            path.move(to: CGPoint(x: body.minX + radius, y: body.minY))
+            path.addLine(to: CGPoint(x: body.maxX - radius, y: body.minY))
+            path.addQuadCurve(to: CGPoint(x: body.maxX, y: body.minY + radius),
+                              control: CGPoint(x: body.maxX, y: body.minY))
+            path.addLine(to: CGPoint(x: body.maxX, y: y - half))
+            path.addCurve(to: CGPoint(x: body.maxX + pointerLength, y: y),
+                          control1: CGPoint(x: body.maxX, y: y - half * 0.45),
+                          control2: CGPoint(x: body.maxX + pointerLength - 1, y: y - 2))
+            path.addCurve(to: CGPoint(x: body.maxX, y: y + half),
+                          control1: CGPoint(x: body.maxX + pointerLength - 1, y: y + 2),
+                          control2: CGPoint(x: body.maxX, y: y + half * 0.45))
+            path.addLine(to: CGPoint(x: body.maxX, y: body.maxY - radius))
+            path.addQuadCurve(to: CGPoint(x: body.maxX - radius, y: body.maxY),
+                              control: CGPoint(x: body.maxX, y: body.maxY))
+            path.addLine(to: CGPoint(x: body.minX + radius, y: body.maxY))
+            path.addQuadCurve(to: CGPoint(x: body.minX, y: body.maxY - radius),
+                              control: CGPoint(x: body.minX, y: body.maxY))
+            path.addLine(to: CGPoint(x: body.minX, y: body.minY + radius))
+            path.addQuadCurve(to: CGPoint(x: body.minX + radius, y: body.minY),
+                              control: CGPoint(x: body.minX, y: body.minY))
+        }
+
+        path.closeSubpath()
         return path
     }
 }

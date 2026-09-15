@@ -23,6 +23,10 @@ final class DockWatcher: BubbleKeyboardHandling {
     private var thumbnailTask: Task<Void, Never>?
     private var refreshTask: Task<Void, Never>?
     private var newWindowTask: Task<Void, Never>?
+    /// A Dock context menu owns pointer interaction until it is dismissed. Without this
+    /// latch, the first tiny mouse move after right-click immediately reopens the bubble
+    /// over the still-visible menu.
+    private var dockContextMenuActive = false
     /// Invalidates thumbnail callbacks and other work belonging to an older bubble.
     private var bubbleGeneration: UInt = 0
 
@@ -71,12 +75,13 @@ final class DockWatcher: BubbleKeyboardHandling {
     func start() {
         guard monitor == nil else { return }
         guard let installedMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.mouseMoved, .leftMouseDown],
+            matching: [.mouseMoved, .leftMouseDown, .rightMouseDown],
             handler: { [weak self] event in
                 Task { @MainActor in
                     switch event.type {
                     case .mouseMoved: self?.pointerMoved()
-                    case .leftMouseDown: self?.dockClicked(at: NSEvent.mouseLocation)
+                    case .leftMouseDown: self?.leftClicked(at: NSEvent.mouseLocation)
+                    case .rightMouseDown: self?.rightClicked(at: NSEvent.mouseLocation)
                     default: break
                     }
                 }
@@ -113,7 +118,7 @@ final class DockWatcher: BubbleKeyboardHandling {
 
         // Another application coming forward means the user has moved on, and one case
         // matters more than the rest: Mission Control runs as the Dock, and the bubble
-        // sits at `.popUpMenu` level across all Spaces — so an open bubble is drawn *over*
+        // sits at a high level across all Spaces — so an open bubble is drawn *over*
         // Mission Control and swallows the clicks meant for the windows behind it. Waiting
         // for the pointer watchdog is too slow when the thing being covered is the picker
         // the user is trying to use.
@@ -164,6 +169,10 @@ final class DockWatcher: BubbleKeyboardHandling {
     // MARK: - Pointer handling
 
     private func pointerMoved() {
+        guard !dockContextMenuActive else {
+            closeBubble(immediately: true)
+            return
+        }
         let preferences = Preferences.shared
         guard preferences.windowPreviewsEnabled, !preferences.disabled else {
             closeBubble()
@@ -314,11 +323,25 @@ final class DockWatcher: BubbleKeyboardHandling {
 
     /// A normal Dock click remains entirely owned by the Dock. The global monitor only
     /// uses its cached geometry to dismiss our panel after the click.
-    private func dockClicked(at point: CGPoint) {
+    private func leftClicked(at point: CGPoint) {
+        // Selecting a menu item or clicking elsewhere dismisses the Dock menu. Clear the
+        // latch before processing this click, but do not open a preview from the click.
+        dockContextMenuActive = false
         guard Preferences.shared.hideWhenDockItemClicked,
               dockStrip.contains(point), tile(at: point, in: tileSnapshot) != nil
         else { return }
         closeBubble()
+    }
+
+    /// A Dock context menu owns hover interaction until its next click or Escape. Merely
+    /// closing the current panel is insufficient: moving a pixel over the same icon would
+    /// otherwise schedule a brand-new preview over the open menu.
+    private func rightClicked(at point: CGPoint) {
+        if dockStrip.contains(point), tile(at: point, in: tileSnapshot) != nil {
+            dockContextMenuActive = true
+        }
+        guard panelController.isVisible else { return }
+        closeBubble(immediately: true)
     }
 
     // MARK: - Bubble lifecycle
@@ -379,6 +402,7 @@ final class DockWatcher: BubbleKeyboardHandling {
         guard !Task.isCancelled, isCurrentRequest(for: bundleURL) else { return }
         await ThumbnailEngine.shared.prune(keeping: Set(windows.map(\.id)))
         guard !Task.isCancelled, isCurrentRequest(for: bundleURL) else { return }
+
         Log.dock.debug("open \(tile.title, privacy: .public): \(windows.count) windows")
 
         guard !windows.isEmpty else { closeBubble(); return }
@@ -975,7 +999,7 @@ final class DockWatcher: BubbleKeyboardHandling {
     /// Dismissal normally rides on `mouseMoved`, and there are ordinary ways for the
     /// pointer to leave without one ever arriving: Mission Control taking over the screen,
     /// a Space switch, a hot corner, anything that warps the cursor. The bubble then stays
-    /// put at `.popUpMenu` level — above every window, and accepting the clicks aimed at
+    /// put at a high level — above every window, and accepting the clicks aimed at
     /// them. Measured by warping the pointer away, it sat there indefinitely.
     ///
     /// So the pointer is *polled* rather than waited for. Two consecutive misses, not one,
@@ -1003,11 +1027,11 @@ final class DockWatcher: BubbleKeyboardHandling {
         }
     }
 
-    private func closeBubble() {
+    private func closeBubble(immediately: Bool = false) {
         presenceTask?.cancel()
         presenceTask = nil
         cancelWork()
-        panelController.hide()
+        panelController.hide(immediately: immediately)
         activeTile = nil
     }
 
@@ -1016,6 +1040,12 @@ final class DockWatcher: BubbleKeyboardHandling {
     var isAcceptingKeys: Bool { panelController.isVisible }
 
     func handleKey(_ key: BubbleKey) -> Bool {
+        // A context menu closes on Escape while the preview is already hidden. Clear the
+        // latch and let the event continue to the Dock before checking panel visibility.
+        if case .dismiss = key, dockContextMenuActive {
+            dockContextMenuActive = false
+            return false
+        }
         guard panelController.isVisible else { return false }
 
         switch key {

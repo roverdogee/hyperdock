@@ -30,8 +30,25 @@ enum Design {
 
     static let bubbleRadius: CGFloat = 14
     static let cardRadius: CGFloat = 3
+    /// Original HyperDock-compatible pointer dimensions.
     static let pointerWidth: CGFloat = 24
     static let pointerLength: CGFloat = 11
+    /// Compact, rounded pointer used by the Liquid Glass silhouette.
+    static let liquidPointerWidth: CGFloat = 20
+    static let liquidPointerLength: CGFloat = 6.5
+    /// Liquid Glass is inset inside its transparent panel. Sink that theme a few points
+    /// into the Dock boundary so the rendered shape—not merely its window—covers the
+    /// native app-name label. Legacy themes draw to the panel edge and need no offset.
+    static func dockPointerClearance(for theme: AppearanceTheme) -> CGFloat {
+        theme == .liquidGlass ? -2 : 0
+    }
+    static func pointerWidth(for theme: AppearanceTheme) -> CGFloat {
+        theme == .liquidGlass ? liquidPointerWidth : pointerWidth
+    }
+
+    static func pointerLength(for theme: AppearanceTheme) -> CGFloat {
+        theme == .liquidGlass ? liquidPointerLength : pointerLength
+    }
     static let badgeRadius: CGFloat = 5
 
     /// How much a focused card grows. Small on purpose: the card must not overlap its

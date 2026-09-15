@@ -12,7 +12,7 @@ original HyperDock source code. See [Original HyperDock notice](ORIGINAL_HYPERDO
 
 | | |
 |---|---|
-| **Version** | 0.5 |
+| **Version** | 0.6 |
 | **Platform** | macOS 26.0+, Apple Silicon (`arm64`) |
 | **Bundle ID** | `com.hyperdock.HyperDock` |
 | **Languages** | English, Simplified Chinese |
@@ -24,7 +24,7 @@ original HyperDock source code. See [Original HyperDock notice](ORIGINAL_HYPERDO
 - Full-size preview on hover
 - Click to raise a window; hover close button; plus button for a new window
 - Keyboard navigation and scroll gestures within the preview bubble
-- Five appearances: Automatic, Classic, Vibrant Light, Vibrant Dark, and native Liquid Glass
+- Five appearances: Automatic, Classic, Vibrant Light, Vibrant Dark, and system-rendered Liquid Glass
 - Adjustable preview size, columns, animation, labels, timing, and live refresh
 - Optional instant reveal for an auto-hidden Dock
 - Menu-bar controls, launch at login, and a global Settings shortcut
@@ -59,7 +59,7 @@ close-button files are removed.
 
 ## Build and install
 
-The downloadable 0.5 DMG is locally signed but not Apple-notarized. If Gatekeeper blocks
+The downloadable 0.6 DMG is locally signed but not Apple-notarized. If Gatekeeper blocks
 the downloaded image, right-click it and choose **Open**, or clear its quarantine flag:
 
 ```bash
@@ -83,7 +83,13 @@ open /Applications/HyperDock.app
 Do not launch the executable directly from a terminal: that can make macOS attribute
 privacy permission behaviour to the terminal rather than to the app.
 
-Run tests with `swift test`.
+Run tests with:
+
+```bash
+xcodebuild -project HyperDock.xcodeproj -scheme HyperDock \
+  -configuration Debug -derivedDataPath .build/DerivedData \
+  CODE_SIGNING_ALLOWED=NO test
+```
 
 ## Project layout
 

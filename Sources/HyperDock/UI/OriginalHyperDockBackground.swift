@@ -21,8 +21,8 @@ struct OriginalHyperDockBackground: View {
             pointerPosition: pointerPosition,
             edge: edge,
             cornerRadius: preferences.theme == .liquidGlass ? 18 : 9,
-            pointerWidth: Design.pointerWidth,
-            pointerLength: Design.pointerLength,
+            pointerWidth: Design.pointerWidth(for: preferences.theme),
+            pointerLength: Design.pointerLength(for: preferences.theme),
             smoothPointer: preferences.theme == .liquidGlass,
             showsPointer: showsPointer
         )

@@ -178,9 +178,10 @@ final class BubbleModel {
 
         var size = CGSize(width: width, height: height)
         if Preferences.shared.drawTriangle {
+            let pointerLength = Design.pointerLength(for: Preferences.shared.theme)
             switch edge {
-            case .bottom: size.height += Design.pointerLength
-            case .left, .right: size.width += Design.pointerLength
+            case .bottom: size.height += pointerLength
+            case .left, .right: size.width += pointerLength
             }
         }
         return Metrics(size: size, thumbnailWidth: thumbnailWidth, columns: columns)

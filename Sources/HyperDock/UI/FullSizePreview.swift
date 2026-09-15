@@ -37,8 +37,7 @@ final class FullSizePreviewController {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        // Stay immediately above the compatibility bubble, which uses screen-saver
-        // level to cover the Dock's own title tooltip.
+        // Stay immediately above the preview bubble, which itself sits above the Dock.
         panel.level = NSWindow.Level(
             rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]

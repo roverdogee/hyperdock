@@ -126,9 +126,12 @@ final class PreviewInputMonitor {
             return true
         }
 
-        guard let target = keyboardTarget, target.isAcceptingKeys,
+        guard let target = keyboardTarget,
               let key = Self.bubbleKey(keyCode: keyCode, flags: flags)
         else { return false }
+        // Escape also dismisses a Dock context menu after the preview has gone away. It
+        // must reach the target once in that state so the hover-suppression latch clears.
+        guard target.isAcceptingKeys || keyCode == 53 else { return false }
         return target.handleKey(key)
     }
 

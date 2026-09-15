@@ -88,7 +88,7 @@ struct ModifierCombo: OptionSet, Sendable, Codable, Hashable {
 
 /// Every user-facing setting, persisted to `UserDefaults`.
 ///
-/// Defaults capture the maintainer's tested 0.5 configuration: a compact Liquid Glass
+/// Defaults capture the maintainer's tested 0.6 configuration: a compact Liquid Glass
 /// preview with restrained animation and low-frequency live refresh. Existing users keep
 /// their persisted choices; these values apply to fresh installs and Reset to Defaults.
 @MainActor
@@ -336,13 +336,23 @@ final class Preferences {
         set { write(newValue, "refreshThumbnailsInterval") }
     }
 
-    /// Hides the menu-bar icon.
+    /// Whether the menu-bar icon stays hidden across launches.
     ///
-    /// Deliberately *not* persisted as "hidden forever": it resets on every launch, so
-    /// re-opening HyperDock always brings the icon back. A menu-bar app whose only
-    /// visible affordance can be permanently switched off from inside itself is a trap —
-    /// the user has no way left to reach the settings that would undo it.
-    var hideMenuBarIcon: Bool = false
+    /// Re-opening an already-running HyperDock restores the icon, so a persisted hidden
+    /// state does not lock the user out of Settings.
+    var hideMenuBarIcon: Bool {
+        get { observed { bool("hideMenuBarIcon", default: false) } }
+        set { write(newValue, "hideMenuBarIcon") }
+    }
+
+    /// Imports the visibility that AppKit stored for builds where HyperDock treated this
+    /// as session-only state. This lets an already-hidden installation stay hidden after
+    /// the upgrade instead of making the user repeat the choice once more.
+    func migrateMenuBarVisibilityIfNeeded(appKitIsVisible: Bool) {
+        guard store.object(forKey: "hideMenuBarIcon") == nil,
+              !appKitIsVisible else { return }
+        write(true, "hideMenuBarIcon")
+    }
 
     /// Whether the user has been told how to get the icon back. Shown once.
     var hasSeenHideIconNotice: Bool {

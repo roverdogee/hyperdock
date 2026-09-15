@@ -12,7 +12,7 @@
 
 | | |
 |---|---|
-| **版本** | 0.5 |
+| **版本** | 0.6 |
 | **平台** | macOS 26.0+，Apple Silicon（`arm64`） |
 | **Bundle ID** | `com.hyperdock.HyperDock` |
 | **界面语言** | 英语、简体中文 |
@@ -24,7 +24,7 @@
 - 悬停后显示全尺寸预览
 - 点击激活窗口、悬停关闭按钮、加号新建窗口
 - 预览气泡内的键盘导航和滚动手势
-- 五种外观：自动、经典、鲜明浅色、鲜明深色和系统原生 Liquid Glass
+- 五种外观：自动、经典、鲜明浅色、鲜明深色和系统渲染的 Liquid Glass
 - 可调预览尺寸、每行数量、动画、标签、时序和实时刷新
 - 可选的隐藏 Dock 快速显示
 - 菜单栏控制、登录启动和全局设置快捷键
@@ -55,7 +55,7 @@ Liquid Glass 主题直接使用系统玻璃渲染，透明度和对比度会跟�
 
 ## 构建与安装
 
-0.5 下载版 DMG 已进行本地签名，但尚未经过 Apple 公证。如果 Gatekeeper 阻止打开，
+0.6 下载版 DMG 已进行本地签名，但尚未经过 Apple 公证。如果 Gatekeeper 阻止打开，
 请右键点击并选择“打开”，或者清除下载文件的隔离标记：
 
 ```bash
@@ -78,7 +78,13 @@ open /Applications/HyperDock.app
 
 不要从终端直接运行可执行文件，否则 macOS 可能把隐私授权行为归到终端，而不是应用。
 
-运行测试：`swift test`。
+运行测试：
+
+```bash
+xcodebuild -project HyperDock.xcodeproj -scheme HyperDock \
+  -configuration Debug -derivedDataPath .build/DerivedData \
+  CODE_SIGNING_ALLOWED=NO test
+```
 
 ## 项目结构
 
