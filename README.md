@@ -2,6 +2,8 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+> **I’m no longer updating this project.** Thanks to everyone who tried it out or gave it a star. I’ve since rebuilt the window previews and switching features I use most in [NewDock](https://github.com/roverdogee/NewDock). That’s where I’ll be posting future updates.
+
 A native Apple Silicon reimplementation of HyperDock's Dock-hover window previews.
 Hover a running application's Dock icon to see its open windows—including minimized
 windows and windows on other Spaces—then click a preview to switch to it.

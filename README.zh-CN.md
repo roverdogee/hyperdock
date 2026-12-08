@@ -2,6 +2,8 @@
 
 [English](README.md) | **简体中文**
 
+> **这个项目不再更新了。** 谢谢大家之前给的 star，也谢谢你们来试用。后来我把自己常用的窗口预览和切换功能重新做了一遍，有了 [NewDock](https://github.com/roverdogee/NewDock)。今后的更新都会发在那里。
+
 这是一个面向 Apple Silicon、以 Swift 原生实现的 HyperDock 窗口预览工具。将指针
 悬停在正在运行的应用 Dock 图标上，即可查看它的窗口（包括最小化窗口和其他 Space
 中的窗口），点击缩略图便可切换。
